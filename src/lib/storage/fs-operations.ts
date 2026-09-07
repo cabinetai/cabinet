@@ -32,10 +32,35 @@ export async function writeFileAtomic(
     .slice(2)}`;
   try {
     await fs.writeFile(tmpPath, content, "utf-8");
-    await fs.rename(tmpPath, absPath);
+    await renameWithRetry(tmpPath, absPath);
   } catch (err) {
     await fs.rm(tmpPath, { force: true }).catch(() => {});
     throw err;
+  }
+}
+
+/**
+ * On Windows, `rename` over a target that another handle has open (a file
+ * watcher like chokidar, antivirus, or a networked/roaming-profile drive)
+ * throws a transient EPERM/EBUSY/EACCES. The handle clears in milliseconds, so
+ * retry with backoff before giving up. Without this, meta.json writes fail and
+ * runs are logged as "meta.json missing — run result not persisted".
+ * ponytail: fixed retry schedule (5 tries, ~10..160ms); widen only if a real
+ * workload still loses writes.
+ */
+async function renameWithRetry(from: string, to: string): Promise<void> {
+  const transient = new Set(["EPERM", "EBUSY", "EACCES"]);
+  let delayMs = 10;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rename(from, to);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (attempt >= 4 || !code || !transient.has(code)) throw err;
+      await new Promise((r) => setTimeout(r, delayMs));
+      delayMs *= 2;
+    }
   }
 }
 
