@@ -15,7 +15,7 @@
     "electron:prep": "node scripts/prepare-electron-package.mjs",
     "release:manifest": "node scripts/generate-release-manifest.mjs",
     "start": "concurrently -k -n app,daemon \"npm:start:next\" \"npm:start:daemon\"",
-    "start:next": "next start",
+    "start:next": "node .next/standalone/server.js",
     "start:daemon": "tsx server/cabinet-daemon.ts",
     "electron:start": "node scripts/start-electron-dev.mjs",
     "electron:start:forge": "electron-forge start",
