@@ -65,6 +65,7 @@ import {
   finalizeConversation,
   listConversationMetas,
   readConversationMeta,
+  writeConversationStderr,
   readConversationTranscript,
   transcriptShowsCompletedRun,
   writeSession,
@@ -461,6 +462,27 @@ async function finalizeSessionConversation(session: ActiveSession): Promise<void
   }
 
   const plain = stripAnsi(session.output.join(""));
+
+  // On failure, persist the raw stderr next to meta.json. It's the only
+  // record of *why* an adapter exited non-zero (classifyError consumes it in
+  // memory then drops it), and the failed-run errorHint points users here.
+  if (
+    session.kind === "structured" &&
+    session.resolvedStatus === "failed" &&
+    session.stderrBuffer?.trim()
+  ) {
+    await writeConversationStderr(
+      session.id,
+      session.stderrBuffer,
+      meta.cabinetPath
+    ).catch((err) => {
+      console.warn(
+        `[cabinet-daemon] failed to persist stderr for ${session.id}:`,
+        err
+      );
+    });
+  }
+
   const adapterUsage =
     session.kind === "structured" ? session.adapterUsage ?? null : null;
   const adapterErrorKind =

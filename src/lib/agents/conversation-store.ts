@@ -252,6 +252,23 @@ function metaPath(id: string, cabinetPath?: string): string {
   return path.join(conversationDir(id, cabinetPath), "meta.json");
 }
 
+/**
+ * Persist an adapter's raw stderr next to meta.json so a failed run is
+ * debuggable after the process exits. The daemon only buffers stderr in
+ * memory for classifyError; without this, the `errorHint` telling users to
+ * "check the Logs tab" points at data that was never written anywhere.
+ */
+export async function writeConversationStderr(
+  id: string,
+  stderr: string,
+  cabinetPath?: string
+): Promise<void> {
+  if (!stderr.trim()) return;
+  const dir = conversationDir(id, cabinetPath);
+  await fs.mkdir(dir, { recursive: true }).catch(() => {});
+  await fs.writeFile(path.join(dir, "stderr.log"), stderr, "utf-8");
+}
+
 function transcriptPathFs(id: string, cabinetPath?: string): string {
   return path.join(conversationDir(id, cabinetPath), "transcript.txt");
 }
@@ -1079,12 +1096,29 @@ function transcriptShowsStructuredFailure(
 
   if (adapterType === "codex_local") {
     const lower = text.toLowerCase();
+    // Match Codex's structured error TOKENS, never English prose. Agents
+    // routinely write the words "model" / "not supported" in normal output
+    // (a strategy note, a test log), so a substring scan false-flagged
+    // completed runs as failed. `invalid_request_error` is an OpenAI error
+    // `type` token; the `{"type":"error"` / `"type":"turn.failed"` shapes are
+    // Codex's on-stdout error envelopes (see codex-stream.ts). None occur in
+    // ordinary agent prose.
     if (lower.includes("invalid_request_error")) return true;
-    if (lower.includes("model") && lower.includes("not supported")) return true;
-    if (lower.includes("codex") && lower.includes("failed")) return true;
+    if (/"type"\s*:\s*"(error|turn\.failed)"/.test(text)) return true;
   }
 
   return false;
+}
+
+export function transcriptShowsStructuredCompletion(
+  transcript: string,
+  adapterType?: string | null,
+  prompt?: string
+): boolean {
+  return (
+    !transcriptShowsStructuredFailure(transcript, adapterType) &&
+    hasMeaningfulCabinetResult(transcript, prompt)
+  );
 }
 
 /**
@@ -1244,11 +1278,19 @@ async function reconcileStaleRunningMeta(
         meta.cabinetPath
       );
       if (transcript.trim()) {
-        const completedRun = transcriptShowsCompletedRun(
+        const prompt = (await fileExists(promptPathFs(meta.id, meta.cabinetPath)))
+          ? await readFileContent(promptPathFs(meta.id, meta.cabinetPath))
+          : "";
+        // A finished run is "completed" unless the transcript carries a real
+        // structured error. `transcriptShowsCompletedRun` requires a Claude TUI
+        // prompt tail (❯) that codex/structured adapters never emit, so it
+        // false-reported EVERY completed codex run as failed once the daemon
+        // finalize lost the race. Signal completion from the cabinet block (the
+        // structured completion contract) and only fail on an actual error.
+        const completedRun = transcriptShowsStructuredCompletion(
           transcript,
-          (await fileExists(promptPathFs(meta.id, meta.cabinetPath)))
-            ? await readFileContent(promptPathFs(meta.id, meta.cabinetPath))
-            : ""
+          meta.adapterType,
+          prompt
         );
         return finalizeMetaFromDaemonOutput(
           meta,
