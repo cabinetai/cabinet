@@ -66,6 +66,12 @@ const CODEX_EXTENDED_REASONING_LEVELS = [
   },
 ] as const;
 
+const CODEX_56_REASONING_LEVELS = [
+  { id: "none", name: "None", description: "Skip extra reasoning tokens" },
+  ...CODEX_EXTENDED_REASONING_LEVELS,
+  { id: "max", name: "Max", description: "Maximum reasoning depth" },
+] as const;
+
 const CODEX_MAX_REASONING_LEVELS = [
   { id: "none", name: "None", description: "Skip extra reasoning tokens" },
   { id: "medium", name: "Medium", description: "Balanced depth" },
@@ -92,11 +98,33 @@ export const codexCliProvider: AgentProvider = {
   detachedPromptLaunchMode: "one-shot",
   // Models are annotated with `requires` so UI pickers can badge entries the
   // user's current auth mode can't hit. Per OpenAI's Codex models docs
-  // (verified 2026-05-03): `gpt-5.5` and `gpt-5.3-codex-spark` are
+  // (verified 2026-09-07): the GPT-5.6 family works with both auth modes;
+  // `gpt-5.5` and `gpt-5.3-codex-spark` are
   // ChatGPT-only; the older `*-codex` / `o*` / `gpt-4.1*` ids are API-key
   // only; the `gpt-5.4`/`gpt-5.4-mini`/`gpt-5.3-codex`/`gpt-5.2` line works
   // with both auth modes.
   models: [
+    {
+      id: "gpt-5.6-sol",
+      name: "GPT-5.6 Sol",
+      description: "Flagship model for complex professional work",
+      requires: "any",
+      effortLevels: [...CODEX_56_REASONING_LEVELS],
+    },
+    {
+      id: "gpt-5.6-terra",
+      name: "GPT-5.6 Terra",
+      description: "Balances intelligence and cost",
+      requires: "any",
+      effortLevels: [...CODEX_56_REASONING_LEVELS],
+    },
+    {
+      id: "gpt-5.6-luna",
+      name: "GPT-5.6 Luna",
+      description: "Optimized for cost-sensitive workloads",
+      requires: "any",
+      effortLevels: [...CODEX_56_REASONING_LEVELS],
+    },
     {
       id: "gpt-5.5",
       name: "GPT-5.5",
