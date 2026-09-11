@@ -69,6 +69,7 @@ import {
   transcriptShowsCompletedRun,
   writeSession,
 } from "../src/lib/agents/conversation-store";
+import { createKeyedSerialQueue } from "../src/lib/agents/keyed-serial-queue";
 import {
   getTokenFromAuthorizationHeader,
   isDaemonTokenValid,
@@ -419,6 +420,12 @@ function clearSessionStopFallbackTimer(session: ActiveSession): void {
 
 
 
+// Transcript appends await a meta read and a mkdir before writing, and stdout
+// chunks arrive faster than that round trip completes. Fired off concurrently
+// they resolve out of order and splice the transcript, so queue them per
+// session to preserve stream order.
+const transcriptWrites = createKeyedSerialQueue();
+
 async function syncConversationChunk(sessionId: string, chunk: string): Promise<void> {
   const meta = await readConversationMeta(sessionId);
   if (!meta) return;
@@ -435,12 +442,14 @@ function emitSessionOutput(
   if (!chunk) return;
 
   session.output.push(chunk);
-  void syncConversationChunk(session.id, chunk).catch((err) => {
-    console.warn(
-      `[cabinet-daemon] failed to sync transcript chunk for session ${session.id}:`,
-      err
-    );
-  });
+  void transcriptWrites
+    .enqueue(session.id, () => syncConversationChunk(session.id, chunk))
+    .catch((err) => {
+      console.warn(
+        `[cabinet-daemon] failed to sync transcript chunk for session ${session.id}:`,
+        err
+      );
+    });
   if (session.ws && session.ws.readyState === WebSocket.OPEN) {
     session.ws.send(chunk);
   }
@@ -452,6 +461,8 @@ function emitSessionOutput(
 }
 
 async function finalizeSessionConversation(session: ActiveSession): Promise<void> {
+  // Make sure the tail of the stream is on disk before anything reads it back.
+  await transcriptWrites.drain(session.id);
   const meta = await readConversationMeta(session.id);
   if (!meta) {
     console.warn(
