@@ -1,16 +1,36 @@
 import path from "path";
 import fs from "fs";
 import { createRequire } from "module";
+import { fileURLToPath } from "url";
 import type DatabaseConstructor from "better-sqlite3";
 import { DATA_DIR } from "@/lib/storage/path-utils";
 import { runFileMigrationsSync } from "@/lib/system/file-migrations";
-import { runSqlMigrations } from "@/lib/system/sql-migrations";
+import {
+  resolveMigrationsDir,
+  runSqlMigrations,
+} from "@/lib/system/sql-migrations";
 import { ensureBetterSqlite3 } from "@/lib/system/preflight-sqlite";
 
 const localRequire = createRequire(import.meta.url);
 
 const DB_PATH = path.join(DATA_DIR, ".cabinet.db");
-const MIGRATIONS_DIR = path.join(process.cwd(), "server", "migrations");
+// The Next.js process runs from different directories in dev (repo root)
+// and when packaged (standalone root, where prepare-electron-package.mjs
+// stages server/migrations). Probe every plausible location; resolution
+// throws — instead of silently skipping all migrations — when none has
+// any .sql files.
+const MIGRATIONS_DIR_CANDIDATES = [
+  process.env.CABINET_MIGRATIONS_DIR ?? "",
+  path.join(process.cwd(), "server", "migrations"),
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+    "..",
+    "server",
+    "migrations"
+  ),
+  path.join(process.cwd(), "migrations"),
+];
 
 type DBInstance = DatabaseConstructor.Database;
 
@@ -49,7 +69,7 @@ export function getDb(): DBInstance {
 }
 
 function runMigrations(db: DBInstance): void {
-  runSqlMigrations(db, MIGRATIONS_DIR);
+  runSqlMigrations(db, resolveMigrationsDir(MIGRATIONS_DIR_CANDIDATES));
 }
 
 export function closeDb(): void {

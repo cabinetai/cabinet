@@ -196,6 +196,21 @@ async function stageDaemonRuntime() {
   await bundleDaemon();
   await copyDirectory(path.join(projectRoot, "server", "migrations"), daemonMigrationsDir);
 
+  // copyDirectory silently skips a missing source, and the daemon's
+  // migration runner used to skip a missing directory too — together they
+  // let a packaged build ship with no migrations at all and fail only at
+  // runtime ("no such table: …") on every upgraded install. Fail the
+  // package here, where the mistake is cheap.
+  const stagedMigrations = (await pathExists(daemonMigrationsDir))
+    ? await fs.readdir(daemonMigrationsDir)
+    : [];
+  if (!stagedMigrations.some((file) => file.endsWith(".sql"))) {
+    throw new Error(
+      `No SQL migrations staged at ${daemonMigrationsDir}. ` +
+        `server/migrations must contain the .sql files the daemon runs on startup.`
+    );
+  }
+
   // Stage node-pty into .native/ (NOT node_modules/) so it ships inside the
   // app bundle but is not resolvable by require(). On macOS main.cjs copies it
   // to userData for Gatekeeper; on Windows/Linux the packaged .native directory

@@ -138,6 +138,13 @@ const REQUIRED = [
   path.join(".native", "node-pty", "package.json"),
 ];
 const missing = REQUIRED.filter((f) => !fs.existsSync(path.join(STANDALONE, f)));
+// The daemon runs server/migrations/*.sql on startup; a bundle without
+// them boots against an out-of-date schema and fails at runtime instead.
+const migrationsDir = path.join(STANDALONE, "server", "migrations");
+const hasMigrations =
+  fs.existsSync(migrationsDir) &&
+  fs.readdirSync(migrationsDir).some((f) => f.endsWith(".sql"));
+if (!hasMigrations) missing.push(path.join("server", "migrations", "*.sql"));
 if (!fs.existsSync(STANDALONE) || missing.length > 0) {
   fail(
     `No runnable bundle (missing: ${missing.join(", ") || ".next/standalone"}).\n` +
